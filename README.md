@@ -53,6 +53,9 @@ Camera2 只能读取和使用 ROM、Camera HAL 与厂商向第三方应用公开
 # 产物：app/build/outputs/apk/release/app-release.apk
 ```
 
+> 国内网络拉 `services.gradle.org` 可能超时，可把 `gradle/wrapper/gradle-wrapper.properties` 里的
+> `distributionUrl` 临时换成 `https\://mirrors.cloud.tencent.com/gradle/gradle-8.9-bin.zip`（只影响本机，不影响 CI）。
+
 签名材料放在项目根目录（两者都已 `.gitignore`，不会入库）：
 
 ```
