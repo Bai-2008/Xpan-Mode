@@ -1,0 +1,65 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 应用名称：仅中文界面，包名后缀 CN 用于与上游版本共存 -->
+    <string name="app_name">Xpan-Mode-CN</string>
+
+    <!-- 品牌字标：沿用上游英文视觉标识，不做翻译（translatable=false） -->
+    <string name="brand_hasselblad" translatable="false">H A S S E L B L A D</string>
+    <string name="brand_xpan_mode" translatable="false">XPAN  /  MODE</string>
+
+    <!-- 权限 -->
+    <string name="permission_required">需要相机权限才能拍照</string>
+
+    <!-- 色彩滤镜 -->
+    <string name="filter_natural">自然</string>
+    <string name="filter_classic">经典</string>
+    <string name="filter_vivid">鲜艳</string>
+    <string name="filter_bright">明亮</string>
+
+    <!-- 取景界面 -->
+    <string name="lens_line">%1$s　·　X-PAN</string>
+    <string name="lens_fallback">相机</string>
+    <string name="status_line">%1$s　•　%2$s　•　JPEG 最高画质</string>
+    <string name="crop_label_on">2.39:1 裁切</string>
+    <string name="crop_label_off">全画幅</string>
+    <string name="toast_crop_on">X-Pan 裁切：开启</string>
+    <string name="toast_crop_off">X-Pan 裁切：关闭（全画幅）</string>
+    <string name="toast_gallery_hint">照片保存于 DCIM/Xpan-Mode-CN</string>
+
+    <!-- 拍照与保存 -->
+    <string name="capture_saved_both">已保存裁切图与原图</string>
+    <string name="capture_saved_single">已保存照片（JPEG 最高画质）</string>
+    <string name="capture_save_failed">照片保存失败</string>
+    <string name="capture_save_error">保存照片出错：%1$s</string>
+    <string name="capture_failed">拍照失败</string>
+    <string name="capture_error">无法拍照：%1$s</string>
+
+    <!-- 相机与预览 -->
+    <string name="camera_open_failed">相机 %1$s 无法打开</string>
+    <string name="camera_open_error">无法打开相机：%1$s</string>
+    <string name="preview_config_failed">预览配置失败</string>
+    <string name="session_error">相机会话出错：%1$s</string>
+
+    <!-- 镜头信息弹窗 -->
+    <string name="lens_info_title">镜头信息 · Camera2</string>
+    <string name="lens_detail_id">编号</string>
+    <string name="lens_detail_logical">逻辑</string>
+    <string name="lens_detail_physical">物理镜头</string>
+    <string name="lens_detail_focal">焦距</string>
+    <string name="lens_detail_aperture">光圈</string>
+    <string name="lens_detail_sensor">传感器</string>
+    <string name="lens_detail_active">有效区域</string>
+    <string name="lens_detail_focus">最近对焦距离</string>
+    <string name="lens_detail_hardware">硬件级别</string>
+    <string name="not_published">未公布</string>
+    <string name="no_back_camera">系统没有公布任何后置相机。</string>
+    <string name="close">关闭</string>
+
+    <!-- 镜头名称 -->
+    <string name="lens_camera">相机 %1$s</string>
+    <string name="lens_rear_camera">后置相机 %1$s</string>
+    <string name="lens_ultrawide">超广角</string>
+    <string name="lens_main">主摄</string>
+    <string name="lens_tele">长焦</string>
+    <string name="lens_name_with_focal">%1$s · %2$s mm</string>
+</resources>

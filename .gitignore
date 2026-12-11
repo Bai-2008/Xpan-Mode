@@ -1,0 +1,20 @@
+# Gradle / 构建产物
+.gradle/
+build/
+app/build/
+local.properties
+captures/
+.externalNativeBuild/
+.cxx/
+
+# 签名材料：私钥与密码绝不入库
+keystore/
+*.jks
+*.keystore
+keystore.properties
+*.password.txt
+
+# IDE
+.idea/
+*.iml
+.DS_Store

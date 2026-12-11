@@ -1,44 +1,83 @@
-# Xpan-Mode
+# Xpan-Mode-CN（汉化版）
 
-Ứng dụng camera Android native thử nghiệm, giao diện chụp khung siêu rộng X-Pan, hai skin UI và đọc thông tin camera bằng Camera2.
+基于 [minhdat5122010-dev/Xpan-Mode](https://github.com/minhdat5122010-dev/Xpan-Mode)（fork 至 [Bai-2008/Xpan-Mode](https://github.com/Bai-2008/Xpan-Mode)）的 Android 原生相机实验项目，界面为超广角画幅 X-Pan 取景、两套 UI 皮肤，并用 Camera2 读取镜头信息。
 
-## Mở project
+本仓库是**纯中文汉化分支**：界面文案只保留中文，包名加 `.cn` 后缀，使用本仓库生成的自有证书签名，可与上游版本同时安装。
 
-1. Cài Android Studio bản ổn định và Android SDK 35.
-2. Mở thư mục `Xpan-Mode` bằng Android Studio.
-3. Chờ Gradle Sync, sau đó chọn thiết bị Android API 28 trở lên và Run.
-4. Cấp quyền Camera khi ứng dụng hỏi.
+## 与上游的差异
 
-## Tính năng trong bản 1.0.0
+| 项目 | 上游 | 本仓库 |
+| --- | --- | --- |
+| 界面语言 | 越南语 | 仅中文（`app/src/main/res/values/strings.xml`） |
+| 包名 | `com.xpanmode.camera` | `com.xpanmode.camera.cn` |
+| 桌面名称 | Xpan-Mode | Xpan-Mode-CN |
+| 签名 | CI debug 签名 | 自有 release 证书（v2 + v3，不入库） |
+| 相册目录 | `DCIM/Xpan-Mode` | `DCIM/Xpan-Mode-CN`（避免与上游成片混在一起） |
+| 应用图标 | 无 | 2.39:1 取景框自适应图标 |
+| 代码注释 | 越南语 / 英语 | 中文 |
 
-- Giao diện ngang, preview camera, nút chụp lớn và khung hình X-Pan 2.39:1.
-- Nút góc trái chuyển hai skin giao diện: Classic và XPAN / Mode.
-- Bộ lọc xử lý sau khi chụp: Natural, Classic, Vivid, Bright. Đây là các profile màu gốc của dự án, không phải LUT hoặc thuật toán màu độc quyền của Hasselblad, Leica hay ZEISS.
-- Chụp JPEG từ luồng độ phân giải lớn nhất được Camera HAL công bố cho camera đang mở, `JPEG_QUALITY=100`.
-- Đọc camera ID, physical camera ID thuộc logical camera, tiêu cự, khẩu độ, kích thước cảm biến, khoảng lấy nét và một số capability công khai.
-- Có thể thử chuyển giữa các camera được Android công bố. Khi camera là physical camera nằm trong logical camera, app gắn physical ID vào output stream theo Camera2 API.
-- Ảnh lưu tại `DCIM/Xpan-Mode`.
+品牌字标 `H A S S E L B L A D`、`XPAN / MODE` 作为视觉标识保留英文；`JPEG`、`2.39:1`、`Camera2`、`FULL / LIMITED` 等属于格式名与 Camera2 API 常量，没有对应的中文规范译法，保持原样。
 
-## Giới hạn quan trọng
+## 功能
 
-Camera2 chỉ có thể đọc và sử dụng những camera/metadata mà ROM, Camera HAL và nhà sản xuất công khai cho ứng dụng bên thứ ba. Một số máy có thể chỉ cho app bên thứ ba thấy camera logical hoặc giới hạn việc mở luồng từ camera tele. Vì vậy, không thể cam kết chắc chắn mọi camera tele của Xiaomi 14 đều mở được, dù app đã liệt kê các physical ID được công bố và thử route stream qua logical camera.
+- 横屏取景、大快门按钮、X-Pan 2.39:1 画幅取景框。
+- 左上角按钮切换两套皮肤：Classic 与 XPAN / Mode。
+- 拍照后色彩处理：自然、经典、鲜艳、明亮。这些是本项目自定义的色彩曲线，不是 Hasselblad、Leica、ZEISS 的 LUT 或独占色彩算法。
+- 从当前相机 HAL 公布的最大分辨率流拍 JPEG，`JPEG_QUALITY=100`。
+- 读取相机 ID、逻辑相机下属物理相机 ID、焦距、光圈、传感器尺寸、对焦范围与部分公开 capability。
+- 可在 Android 公布的相机之间切换；物理相机属于逻辑相机时，按 Camera2 API 把 physical ID 挂到输出流。
+- 照片保存到 `DCIM/Xpan-Mode-CN`；开启裁切或非“自然”滤镜时，额外保存一张 `_ORIGINAL.jpg` 原图。
 
-Các profile màu hiện là hiệu ứng hậu kỳ cơ bản trên JPEG, chưa phải pipeline computational photography của ứng dụng camera gốc. Bản này chưa có RAW/DNG, HDR nhiều khung, chống rung điện tử, xử lý noise đa khung, chỉnh tay ISO/tốc độ/màu, lưu metadata EXIF đầy đủ sau khi render, hay hiệu chỉnh preview màu theo filter. Chế độ X-Pan cắt ảnh sau khi chụp, nên ảnh thành phẩm có ít chiều cao pixel hơn ảnh gốc; đây là bản crop khung hình chứ không phải ghép panorama.
+## 重要限制
 
-Để giữ ảnh gốc không mất chi tiết do hậu kỳ, hãy tắt crop và chọn Natural. Bản tiếp theo nên lưu song song ảnh sensor JPEG gốc và bản X-Pan đã render, đồng thời thêm DNG khi sensor hỗ trợ RAW.
+Camera2 只能读取和使用 ROM、Camera HAL 与厂商向第三方应用公开的相机与元数据。部分机型只给第三方应用看逻辑相机，或限制 tele 相机开流，因此无法保证任意机型的所有长焦都能打开。
 
-## Cấu trúc
+色彩配置目前只是对 JPEG 的后期处理，不是原生相机的计算摄影管线。本版没有 RAW/DNG、多帧 HDR、电子防抖、多帧降噪、手动 ISO/快门/白平衡，也不在渲染后写完整 EXIF。X-Pan 模式是拍后裁切，成片纵向像素比原图少，属于画幅裁切而不是全景拼接。
 
-- `MainActivity.kt`: giao diện, preview, chụp và lưu ảnh.
-- `LensInfo.kt`: liệt kê camera và đọc thông tin ống kính.
-- `app/build.gradle.kts`: cấu hình Android/Kotlin.
+想保留传感器原始细节，请关闭裁切并选择“自然”。
 
-## Build
+## 目录结构
 
-Android Gradle Plugin 8.7.3, Kotlin 2.0.21, JDK 17, compileSdk 35.
+- `app/src/main/java/com/xpanmode/camera/cn/MainActivity.kt`：界面、预览、拍照与保存。
+- `app/src/main/java/com/xpanmode/camera/cn/LensInfo.kt`：枚举相机、读取镜头信息。
+- `app/src/main/res/values/strings.xml`：全部中文文案，改词只改这里。
+- `app/build.gradle.kts`：Android / Kotlin 与签名配置。
 
-Khi bật X-Pan crop hoặc chọn profile màu khác Natural, ứng dụng lưu thêm một file `_ORIGINAL.jpg` giữ nguyên JPEG do camera trả về; file `_XPAN.jpg` là bản crop/màu để chia sẻ. Hai file nằm trong `DCIM/Xpan-Mode`.
+## 构建
 
-## GitHub Actions
+工具链：Android Gradle Plugin 8.7.3、Kotlin 2.0.21、JDK 17+、compileSdk 35、Gradle 8.9。
 
-Workflow `.github/workflows/android.yml` tự build APK debug khi push hoặc tạo pull request. APK được đính kèm trong mục Actions → Artifacts của lần chạy tương ứng.
+```bash
+# local.properties 里写 sdk.dir；JDK 17 以上
+./gradlew assembleRelease
+# 产物：app/build/outputs/apk/release/app-release.apk
+```
+
+签名材料放在项目根目录（两者都已 `.gitignore`，不会入库）：
+
+```
+keystore/xpan-mode-cn.jks
+keystore.properties
+```
+
+`keystore.properties` 格式：
+
+```properties
+storeFile=keystore/xpan-mode-cn.jks
+storePassword=********
+keyAlias=xpan-mode-cn
+keyPassword=********
+```
+
+没有 `keystore.properties` 时 Gradle 只出未签名包，方便别人 clone 后直接编译。
+
+## 签名
+
+- 证书主体：`CN=Xpan-Mode-CN, OU=Personal, O=XpanMode, C=CN`
+- 算法：RSA 4096 / SHA384withRSA，有效期 25 年
+- 签名方案：仅 v2 + v3（minSdk 28，Android 7 以下不需要）
+- 该证书只属于本项目，与上游作者无关；换签名会导致已安装版本无法覆盖升级。
+
+## 声明
+
+本项目与 Hasselblad、Leica、ZEISS 无任何关联。名称中的 X-Pan、Hasselblad 等字样仅用于描述画幅与界面风格，相关商标归其各自权利人所有。
