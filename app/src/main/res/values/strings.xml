@@ -37,6 +37,8 @@
     <!-- 相机与预览 -->
     <string name="camera_open_failed">相机 %1$s 无法打开</string>
     <string name="camera_open_error">无法打开相机：%1$s</string>
+    <string name="camera_disconnected">相机已断开</string>
+    <string name="preview_blank_hint">预览没有画面：请确认没有其他应用占用相机</string>
     <string name="preview_config_failed">预览配置失败</string>
     <string name="session_error">相机会话出错：%1$s</string>
 

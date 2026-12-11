@@ -99,6 +99,23 @@ apksigner verify -v app-release.apk                                            #
 
 apksigner 会按目标 SDK 只报"最高可用方案"：Android 9+ 走 v3，Android 7.0–7.1 走 v2，所以两条命令看到的方案不同不代表缺签。
 
+## 更新日志
+
+### 1.0.1
+
+修的就是"只有界面框架、预览漆黑"这个真机问题：
+
+- 相机打开与会话创建全部改到主线程，会话用 `SessionConfiguration` + 主线程 Executor 派发；不再在没有 Looper 的线程上用 `createCaptureSession(..., null)`（上游写法会直接抛异常，预览永远起不来）
+- 预览按"填满画面"缩放，不再被屏幕拉伸；拍照方向按传感器方向与屏幕旋转自动计算
+- 会话失败时逐级降级：物理相机流不可用 → 退回逻辑相机；分辨率过高 → 降到 12MP；最后才报错
+- 相机错误直接显示在左下角镜头标签上，不再只有一闪而过的 Toast；4 秒内收不到预览帧会提示"预览没有画面"
+- Android 9 及以下写相册改用传统路径 + 媒体扫描（`RELATIVE_PATH` 是 API 29 才有的列）
+- 相机会话建立/失败、相机打开失败都会写 logcat，`adb logcat -s XpanMode` 可查
+
+### 1.0.0
+
+首个汉化版：全中文界面、包名 `com.xpanmode.camera.cn`、自有证书签名、X-Pan 裁切与四套色彩滤镜。
+
 ## 声明
 
 本项目与 Hasselblad、Leica、ZEISS 无任何关联。名称中的 X-Pan、Hasselblad 等字样仅用于描述画幅与界面风格，相关商标归其各自权利人所有。

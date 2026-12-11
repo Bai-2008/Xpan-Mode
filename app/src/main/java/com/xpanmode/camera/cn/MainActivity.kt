@@ -12,6 +12,7 @@ import android.graphics.Color
 import android.graphics.ColorMatrix
 import android.graphics.ColorMatrixColorFilter
 import android.graphics.ImageFormat
+import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.SurfaceTexture
 import android.graphics.drawable.GradientDrawable
@@ -25,6 +26,7 @@ import android.hardware.camera2.CaptureRequest
 import android.hardware.camera2.params.OutputConfiguration
 import android.hardware.camera2.params.SessionConfiguration
 import android.media.ImageReader
+import android.media.MediaScannerConnection
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -32,6 +34,7 @@ import android.os.Environment
 import android.os.Handler
 import android.os.HandlerThread
 import android.provider.MediaStore
+import android.util.Log
 import android.view.Gravity
 import android.view.Surface
 import android.view.TextureView
@@ -42,8 +45,8 @@ import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import java.io.ByteArrayOutputStream
+import java.io.File
 import java.util.Locale
-import java.util.concurrent.Executors
 import kotlin.math.abs
 
 /** X-Pan 画幅相机：横向取景、2.39:1 裁切、两套界面皮肤，并通过 Camera2 读取镜头信息。 */
@@ -62,12 +65,15 @@ class MainActivity : Activity() {
     private var lenses: List<LensInfo> = emptyList()
     private var classic = true
     private var captureInProgress = false
-    private val executor = Executors.newSingleThreadExecutor()
-    /** Camera2 的拍照回调与 ImageReader 只接受 Handler，用独立后台线程避免阻塞主线程。 */
+    /** 拍照回调与 ImageReader 都要求 Handler，独立后台线程避免解码 JPEG 时卡住界面。 */
     private val workerThread = HandlerThread("xpan-camera").apply { start() }
     private val workerHandler = Handler(workerThread.looper)
     private var selectedFilter = Filter.NATURAL
     private var xpanCrop = true
+    /** 预览流缓冲区尺寸，用于 TextureView 的居中裁切变换。 */
+    private var previewBuffer: Pair<Int, Int>? = null
+    /** TextureView 收到过的预览帧数，用来判断「界面有、画面没有」。 */
+    private var previewFrames = 0L
 
     private enum class Filter(val titleRes: Int) {
         NATURAL(R.string.filter_natural),
@@ -79,6 +85,7 @@ class MainActivity : Activity() {
     private val Filter.title: String get() = getString(titleRes)
 
     private companion object {
+        const val TAG = "XpanMode"
         const val CAMERA_PERMISSION_REQUEST = 41
 
         /** 相册目录：与上游版本分开，避免两个应用的成片混在一起。 */
@@ -90,14 +97,26 @@ class MainActivity : Activity() {
         window.decorView.systemUiVisibility = (View.SYSTEM_UI_FLAG_FULLSCREEN or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or
                 View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or View.SYSTEM_UI_FLAG_LAYOUT_STABLE)
         cameraManager = getSystemService(CAMERA_SERVICE) as CameraManager
+        ensurePermissions()
+    }
+
+    /** Android 9 及以下写相册还要存储权限，10 以后用 MediaStore 自己插入不需要。 */
+    private fun ensurePermissions() {
+        val missing = mutableListOf<String>()
         if (checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
-            requestPermissions(arrayOf(Manifest.permission.CAMERA), CAMERA_PERMISSION_REQUEST)
-        } else setup()
+            missing += Manifest.permission.CAMERA
+        }
+        if (Build.VERSION.SDK_INT <= 28 &&
+            checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED) {
+            missing += Manifest.permission.WRITE_EXTERNAL_STORAGE
+        }
+        if (missing.isEmpty()) setup() else requestPermissions(missing.toTypedArray(), CAMERA_PERMISSION_REQUEST)
     }
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        if (requestCode == CAMERA_PERMISSION_REQUEST && grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) setup()
+        val cameraGranted = checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+        if (requestCode == CAMERA_PERMISSION_REQUEST && cameraGranted) setup()
         else Toast.makeText(this, getString(R.string.permission_required), Toast.LENGTH_LONG).show()
     }
 
@@ -107,10 +126,14 @@ class MainActivity : Activity() {
         buildUi()
         preview.surfaceTextureListener = object : TextureView.SurfaceTextureListener {
             override fun onSurfaceTextureAvailable(surface: SurfaceTexture, width: Int, height: Int) = openSelectedCamera()
-            override fun onSurfaceTextureSizeChanged(surface: SurfaceTexture, width: Int, height: Int) = Unit
+            override fun onSurfaceTextureSizeChanged(surface: SurfaceTexture, width: Int, height: Int) = applyPreviewTransform()
             override fun onSurfaceTextureDestroyed(surface: SurfaceTexture): Boolean { closeCamera(); return true }
-            override fun onSurfaceTextureUpdated(surface: SurfaceTexture) = Unit
+            override fun onSurfaceTextureUpdated(surface: SurfaceTexture) { previewFrames++ }
         }
+        preview.postDelayed({
+            if (camera != null && previewFrames == 0L) showCameraError(getString(R.string.preview_blank_hint))
+        }, 4000)
+        Log.i(TAG, "已识别后置相机: " + lenses.joinToString { "${it.id}/${it.label}" })
     }
 
     private fun buildUi() {
@@ -194,6 +217,25 @@ class MainActivity : Activity() {
     }
     private fun Int.dp() = (this * resources.displayMetrics.density).toInt()
 
+    /** 预览按“填满画面”缩放，避免 16:9 缓冲流被屏幕拉变形。 */
+    private fun applyPreviewTransform() {
+        val buffer = previewBuffer ?: return
+        val w = preview.width.toFloat()
+        val h = preview.height.toFloat()
+        if (w <= 0f || h <= 0f || buffer.first <= 0 || buffer.second <= 0) return
+        val scale = maxOf(w / buffer.first, h / buffer.second)
+        val matrix = Matrix()
+        matrix.setScale(scale, scale, w / 2f, h / 2f)
+        preview.setTransform(matrix)
+    }
+
+    /** 把错误直接写到左下角镜头标签上，避免只弹一个快消失的 Toast。 */
+    private fun showCameraError(message: String) {
+        Log.e(TAG, message)
+        if (::lensText.isInitialized) lensText.text = message
+        runOnUiThread { Toast.makeText(this, message, Toast.LENGTH_LONG).show() }
+    }
+
     private fun cycleLens() {
         if (lenses.isEmpty()) return
         val idx = lenses.indexOfFirst { it.id == selectedId }
@@ -201,86 +243,149 @@ class MainActivity : Activity() {
         refreshUi(); openSelectedCamera()
     }
 
-    private fun openSelectedCamera() {
-        val id = selectedId ?: return
+    private fun openSelectedCamera() = openCameraInternal(0)
+
+    private fun openCameraInternal(retry: Int) {
+        val id = selectedId ?: run {
+            showCameraError(getString(R.string.no_back_camera))
+            return
+        }
         if (!preview.isAvailable) return
         closeCamera()
+        previewFrames = 0
         val selectedLens = lenses.firstOrNull { it.id == id }
         val openId = selectedLens?.logicalId ?: id
+        val usePhysical = selectedLens?.physical == true && selectedLens.logicalId != selectedLens.id
         try {
-            cameraManager.openCamera(openId, executor, object : CameraDevice.StateCallback() {
-                override fun onOpened(device: CameraDevice) { camera = device; createPreviewSession(device) }
-                override fun onDisconnected(device: CameraDevice) { device.close(); camera = null }
-                override fun onError(device: CameraDevice, error: Int) {
+            // 相机回调统一走主线程，SessionConfiguration 再用主线程 Executor 派发，
+            // 避免在没有 Looper 的线程上建会话（上游就是这么炸的）。
+            cameraManager.openCamera(openId, mainExecutor, object : CameraDevice.StateCallback() {
+                override fun onOpened(device: CameraDevice) {
+                    Log.i(TAG, "相机已打开: $openId")
+                    camera = device
+                    createPreviewSession(device, false, usePhysical)
+                }
+                override fun onDisconnected(device: CameraDevice) {
+                    Log.w(TAG, "相机断开: $openId")
                     device.close(); camera = null
-                    runOnUiThread { Toast.makeText(this@MainActivity, getString(R.string.camera_open_failed, id), Toast.LENGTH_SHORT).show() }
+                    runOnUiThread { showCameraError(getString(R.string.camera_disconnected)) }
+                }
+                override fun onError(device: CameraDevice, error: Int) {
+                    Log.e(TAG, "相机打开失败: $openId error=$error retry=$retry")
+                    device.close(); camera = null
+                    if (retry < 1) {
+                        preview.postDelayed({ openCameraInternal(retry + 1) }, 700)
+                    } else {
+                        runOnUiThread { showCameraError(getString(R.string.camera_open_failed, id) + "（$error）") }
+                    }
                 }
             })
         } catch (e: Exception) {
-            Toast.makeText(this, getString(R.string.camera_open_error, e.message ?: ""), Toast.LENGTH_LONG).show()
+            showCameraError(getString(R.string.camera_open_error, e.message ?: e.javaClass.simpleName))
         }
     }
 
-    private fun createPreviewSession(device: CameraDevice) {
+    private fun createPreviewSession(device: CameraDevice, fallback: Boolean, physical: Boolean) {
         val texture = preview.surfaceTexture ?: return
         val lens = lenses.firstOrNull { it.id == selectedId }
         val cameraForSizes = lens?.logicalId ?: device.id
-        val size = choosePreviewSize(cameraForSizes)
-        texture.setDefaultBufferSize(size.first, size.second)
+        val previewSize = choosePreviewSize(cameraForSizes)
+        previewBuffer = previewSize
+        texture.setDefaultBufferSize(previewSize.first, previewSize.second)
+        applyPreviewTransform()
         val surface = Surface(texture)
         try {
             reader?.close()
-            val jpeg = chooseJpegSize(cameraForSizes)
+            reader = null
+            val jpeg = chooseJpegSize(cameraForSizes, if (fallback) 12_000_000L else Long.MAX_VALUE)
             reader = ImageReader.newInstance(jpeg.first, jpeg.second, ImageFormat.JPEG, 2)
             val imageSurface = reader!!.surface
+            val previewOut = OutputConfiguration(surface)
+            val jpegOut = OutputConfiguration(imageSurface)
+            if (physical && lens != null) {
+                previewOut.setPhysicalCameraId(lens.id)
+                jpegOut.setPhysicalCameraId(lens.id)
+            }
             val callback = object : CameraCaptureSession.StateCallback() {
                 override fun onConfigured(s: CameraCaptureSession) {
                     session = s
-                    val request = device.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW).apply {
-                        addTarget(surface); set(CaptureRequest.CONTROL_MODE, CameraMetadata.CONTROL_MODE_AUTO)
-                        set(CaptureRequest.CONTROL_AF_MODE, CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE)
-                        set(CaptureRequest.CONTROL_AE_MODE, CaptureRequest.CONTROL_AE_MODE_ON)
-                    }.build()
-                    try { s.setRepeatingRequest(request, null, null) } catch (_: Exception) { }
+                    Log.i(TAG, "预览会话已建立: ${previewSize.first}x${previewSize.second}, JPEG ${jpeg.first}x${jpeg.second}, 物理流=$physical")
+                    startPreview(device, s, surface)
                 }
                 override fun onConfigureFailed(s: CameraCaptureSession) {
-                    runOnUiThread { Toast.makeText(this@MainActivity, getString(R.string.preview_config_failed), Toast.LENGTH_SHORT).show() }
+                    try { s.close() } catch (_: Exception) { }
+                    retrySession(device, fallback, physical)
                 }
             }
-            if (Build.VERSION.SDK_INT >= 28 && lens?.physical == true && lens.logicalId != lens.id) {
-                try {
-                    val previewOut = OutputConfiguration(surface).apply { setPhysicalCameraId(lens.id) }
-                    val jpegOut = OutputConfiguration(imageSurface).apply { setPhysicalCameraId(lens.id) }
-                    val config = SessionConfiguration(SessionConfiguration.SESSION_REGULAR,
-                        listOf(previewOut, jpegOut), executor, callback)
-                    device.createCaptureSession(config)
-                } catch (_: Exception) {
-                    device.createCaptureSession(listOf(surface, imageSurface), callback, null)
-                }
-            } else {
-                device.createCaptureSession(listOf(surface, imageSurface), callback, null)
-            }
+            device.createCaptureSession(SessionConfiguration(
+                SessionConfiguration.SESSION_REGULAR, listOf(previewOut, jpegOut), mainExecutor, callback
+            ))
         } catch (e: Exception) {
-            runOnUiThread { Toast.makeText(this, getString(R.string.session_error, e.message ?: ""), Toast.LENGTH_LONG).show() }
+            Log.w(TAG, "建会话异常: ${e.message}")
+            retrySession(device, fallback, physical)
+        }
+    }
+
+    /** 会话失败时逐级退让：先去掉物理相机流，再降到 12MP，最后才报错。 */
+    private fun retrySession(device: CameraDevice, fallback: Boolean, physical: Boolean) {
+        when {
+            physical -> {
+                Log.w(TAG, "物理相机流不可用，退回逻辑相机重试")
+                createPreviewSession(device, fallback, false)
+            }
+            !fallback -> {
+                Log.w(TAG, "预览配置失败，改用较低分辨率重试")
+                createPreviewSession(device, true, false)
+            }
+            else -> showCameraError(getString(R.string.preview_config_failed))
+        }
+    }
+
+    private fun startPreview(device: CameraDevice, s: CameraCaptureSession, surface: Surface) {
+        try {
+            val request = device.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW).apply {
+                addTarget(surface)
+                set(CaptureRequest.CONTROL_MODE, CameraMetadata.CONTROL_MODE_AUTO)
+                set(CaptureRequest.CONTROL_AF_MODE, CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE)
+                set(CaptureRequest.CONTROL_AE_MODE, CaptureRequest.CONTROL_AE_MODE_ON)
+            }.build()
+            s.setRepeatingRequest(request, null, null)
+        } catch (e: Exception) {
+            showCameraError(getString(R.string.session_error, e.message ?: e.javaClass.simpleName))
         }
     }
 
     private fun choosePreviewSize(id: String): Pair<Int, Int> {
-        val c = cameraManager.getCameraCharacteristics(id)
-        val sizes = c.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)?.getOutputSizes(SurfaceTexture::class.java).orEmpty()
-        val s = sizes.filter { it.width >= 1280 }.minByOrNull { abs(it.width.toFloat() / it.height - 1.78f) } ?: sizes.firstOrNull()
-        return (s?.width ?: 1920) to (s?.height ?: 1080)
+        return try {
+            val c = cameraManager.getCameraCharacteristics(id)
+            val sizes = c.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)
+                ?.getOutputSizes(SurfaceTexture::class.java).orEmpty()
+            val s = sizes.filter { it.width >= 1280 }.minByOrNull { abs(it.width.toFloat() / it.height - 1.78f) }
+                ?: sizes.firstOrNull()
+            (s?.width ?: 1920) to (s?.height ?: 1080)
+        } catch (_: Exception) { 1920 to 1080 }
     }
-    private fun chooseJpegSize(id: String): Pair<Int, Int> {
-        val c = cameraManager.getCameraCharacteristics(id)
-        val sizes = c.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)?.getOutputSizes(ImageFormat.JPEG).orEmpty()
-        val s = sizes.maxByOrNull { it.width.toLong() * it.height } ?: android.util.Size(4000, 3000)
-        return s.width to s.height
+
+    /** 取最大 JPEG 尺寸；降级时限制在 12MP 以内，兼容部分机型组合流的上限。 */
+    private fun chooseJpegSize(id: String, capPixels: Long): Pair<Int, Int> {
+        return try {
+            val c = cameraManager.getCameraCharacteristics(id)
+            val all = c.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)
+                ?.getOutputSizes(ImageFormat.JPEG).orEmpty()
+            val s = all.filter { it.width.toLong() * it.height <= capPixels }
+                .maxByOrNull { it.width.toLong() * it.height }
+                ?: all.minByOrNull { it.width.toLong() * it.height }
+                ?: android.util.Size(4000, 3000)
+            s.width to s.height
+        } catch (_: Exception) { 4000 to 3000 }
     }
 
     private fun capture() {
         if (captureInProgress) return
-        val device = camera ?: return
+        val device = camera ?: run {
+            showCameraError(getString(R.string.capture_failed))
+            return
+        }
         val s = session ?: return
         val r = reader ?: return
         captureInProgress = true
@@ -300,7 +405,8 @@ class MainActivity : Activity() {
                     Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
                 }
             } catch (e: Exception) {
-                runOnUiThread { Toast.makeText(this, getString(R.string.capture_save_error, e.message ?: ""), Toast.LENGTH_LONG).show() }
+                Log.e(TAG, "保存失败", e)
+                runOnUiThread { Toast.makeText(this, getString(R.string.capture_save_error, e.message ?: e.javaClass.simpleName), Toast.LENGTH_LONG).show() }
             } finally { image.close(); captureInProgress = false }
         }, workerHandler)
         try {
@@ -309,18 +415,35 @@ class MainActivity : Activity() {
                 set(CaptureRequest.CONTROL_MODE, CameraMetadata.CONTROL_MODE_AUTO)
                 set(CaptureRequest.CONTROL_AF_MODE, CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE)
                 set(CaptureRequest.JPEG_QUALITY, 100.toByte())
-                set(CaptureRequest.JPEG_ORIENTATION, 0)
+                set(CaptureRequest.JPEG_ORIENTATION, jpegRotation())
             }.build()
             s.capture(request, object : CameraCaptureSession.CaptureCallback() {
                 override fun onCaptureFailed(session: CameraCaptureSession, request: CaptureRequest, failure: CaptureFailure) {
+                    Log.e(TAG, "拍照失败: reason=${failure.reason}")
                     captureInProgress = false
                     runOnUiThread { Toast.makeText(this@MainActivity, getString(R.string.capture_failed), Toast.LENGTH_SHORT).show() }
                 }
             }, workerHandler)
         } catch (e: Exception) {
             captureInProgress = false
-            Toast.makeText(this, getString(R.string.capture_error, e.message ?: ""), Toast.LENGTH_LONG).show()
+            showCameraError(getString(R.string.capture_error, e.message ?: e.javaClass.simpleName))
         }
+    }
+
+    /** 按传感器方向与屏幕旋转算 JPEG 方向，保证横屏拍出来是正的。 */
+    private fun jpegRotation(): Int {
+        val id = lenses.firstOrNull { it.id == selectedId }?.logicalId ?: selectedId ?: return 0
+        return try {
+            val sensor = cameraManager.getCameraCharacteristics(id)
+                .get(CameraCharacteristics.SENSOR_ORIENTATION) ?: 90
+            val displayDegrees = when (preview.display?.rotation ?: Surface.ROTATION_0) {
+                Surface.ROTATION_90 -> 90
+                Surface.ROTATION_180 -> 180
+                Surface.ROTATION_270 -> 270
+                else -> 0
+            }
+            (sensor - displayDegrees + 360) % 360
+        } catch (_: Exception) { 0 }
     }
 
     /** X-Pan 裁切与色彩渲染只在拿到全分辨率 JPEG 之后进行，保存 sensor 原始尺寸，不用预览帧。 */
@@ -358,17 +481,32 @@ class MainActivity : Activity() {
     }
 
     private fun saveJpeg(bytes: ByteArray, suffix: String): Uri? {
-        val values = ContentValues().apply {
-            put(MediaStore.Images.Media.DISPLAY_NAME, "XPAN_${System.currentTimeMillis()}$suffix.jpg")
-            put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
-            put(MediaStore.Images.Media.RELATIVE_PATH, PHOTO_ALBUM)
-            put(MediaStore.Images.Media.IS_PENDING, 1)
+        val name = "XPAN_${System.currentTimeMillis()}$suffix.jpg"
+        return if (Build.VERSION.SDK_INT >= 29) {
+            val values = ContentValues().apply {
+                put(MediaStore.Images.Media.DISPLAY_NAME, name)
+                put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
+                put(MediaStore.Images.Media.RELATIVE_PATH, PHOTO_ALBUM)
+                put(MediaStore.Images.Media.IS_PENDING, 1)
+            }
+            val uri = contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values) ?: return null
+            contentResolver.openOutputStream(uri)?.use { it.write(bytes) }
+            values.clear(); values.put(MediaStore.Images.Media.IS_PENDING, 0)
+            contentResolver.update(uri, values, null, null)
+            uri
+        } else {
+            // Android 9 没有 RELATIVE_PATH，走传统文件路径 + 媒体扫描。
+            @Suppress("DEPRECATION")
+            val dir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DCIM), "Xpan-Mode-CN")
+            if (!dir.exists() && !dir.mkdirs()) return null
+            val file = File(dir, name)
+            try { file.outputStream().use { it.write(bytes) } } catch (e: Exception) {
+                Log.e(TAG, "写入文件失败", e); return null
+            }
+            @Suppress("DEPRECATION")
+            MediaScannerConnection.scanFile(this, arrayOf(file.absolutePath), arrayOf("image/jpeg"), null)
+            Uri.fromFile(file)
         }
-        val uri = contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values) ?: return null
-        contentResolver.openOutputStream(uri)?.use { it.write(bytes) }
-        values.clear(); values.put(MediaStore.Images.Media.IS_PENDING, 0)
-        contentResolver.update(uri, values, null, null)
-        return uri
     }
 
     private fun showLensDetails() {
@@ -413,7 +551,10 @@ class MainActivity : Activity() {
     override fun onPause() { closeCamera(); super.onPause() }
     override fun onResume() {
         super.onResume()
-        if (::preview.isInitialized && preview.isAvailable && checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) openSelectedCamera()
+        if (::preview.isInitialized && preview.isAvailable &&
+            checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
+            openSelectedCamera()
+        }
     }
-    override fun onDestroy() { closeCamera(); executor.shutdown(); workerThread.quitSafely(); super.onDestroy() }
+    override fun onDestroy() { closeCamera(); workerThread.quitSafely(); super.onDestroy() }
 }
