@@ -24,7 +24,7 @@
     <string name="crop_label_off">全画幅</string>
     <string name="toast_crop_on">X-Pan 裁切：开启</string>
     <string name="toast_crop_off">X-Pan 裁切：关闭（全画幅）</string>
-    <string name="toast_gallery_hint">照片保存于 DCIM/Xpan-Mode-CN</string>
+    <string name="toast_gallery_hint">照片保存在 DCIM/Xpan-Mode-CN</string>
 
     <!-- 拍照与保存 -->
     <string name="capture_saved_both">已保存裁切图与原图</string>
@@ -49,11 +49,27 @@
     <string name="lens_detail_aperture">光圈</string>
     <string name="lens_detail_sensor">传感器</string>
     <string name="lens_detail_active">有效区域</string>
-    <string name="lens_detail_focus">最近对焦距离</string>
+    <string name="lens_detail_focus">最近对焦（屈光度）</string>
     <string name="lens_detail_hardware">硬件级别</string>
     <string name="not_published">未公布</string>
+    <string name="focus_infinity">无穷远</string>
     <string name="no_back_camera">系统没有公布任何后置相机。</string>
     <string name="close">关闭</string>
+
+    <!-- 硬件级别：中文在前，括注保留 Camera2 常量方便对照系统文档 -->
+    <string name="hw_level_legacy">基础（LEGACY）</string>
+    <string name="hw_level_limited">受限（LIMITED）</string>
+    <string name="hw_level_full">完整（FULL）</string>
+    <string name="hw_level_level3">三级（LEVEL_3）</string>
+    <string name="hw_level_external">外接（EXTERNAL）</string>
+    <string name="hw_level_unknown">未知</string>
+
+    <!-- Camera2 能力 -->
+    <string name="cap_raw">原始数据（RAW）</string>
+    <string name="cap_manual_sensor">手动传感器（MANUAL_SENSOR）</string>
+    <string name="cap_manual_post">手动后期（MANUAL_POST_PROCESSING）</string>
+    <string name="cap_logical_multi">逻辑多摄（LOGICAL_MULTI_CAMERA）</string>
+    <string name="cap_burst">连拍（BURST）</string>
 
     <!-- 镜头名称 -->
     <string name="lens_camera">相机 %1$s</string>

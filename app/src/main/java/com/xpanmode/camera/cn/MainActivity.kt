@@ -42,6 +42,7 @@ import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import java.io.ByteArrayOutputStream
+import java.util.Locale
 import java.util.concurrent.Executors
 import kotlin.math.abs
 
@@ -376,6 +377,11 @@ class MainActivity : Activity() {
             val focal = l.focalLengths.joinToString("、") { "%.1f mm".format(it) }.ifBlank { notPublished }
             val aperture = l.aperture.joinToString("、") { "f/$it" }.ifBlank { notPublished }
             val physical = if (l.physical) "　|　" + getString(R.string.lens_detail_physical) else ""
+            val focus = when (val d = l.minFocusDistance) {
+                null -> notPublished
+                0f -> getString(R.string.focus_infinity)
+                else -> String.format(Locale.US, "%.1f", d)
+            }
             val hardware = listOf(l.hardwareLevel, l.capabilities.joinToString("、"))
                 .filter { it.isNotBlank() }.joinToString("　|　")
             """
@@ -384,7 +390,7 @@ class MainActivity : Activity() {
             ${getString(R.string.lens_detail_focal)}：$focal
             ${getString(R.string.lens_detail_aperture)}：$aperture
             ${getString(R.string.lens_detail_sensor)}：${l.pixelArray}　|　${getString(R.string.lens_detail_active)}：${l.activeArray}
-            ${getString(R.string.lens_detail_focus)}：${l.minFocusDistance ?: notPublished}
+            ${getString(R.string.lens_detail_focus)}：$focus
             ${getString(R.string.lens_detail_hardware)}：$hardware
             """.trimIndent()
         }.ifBlank { getString(R.string.no_back_camera) }
