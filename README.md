@@ -78,6 +78,23 @@ keyPassword=********
 - 签名方案：仅 v2 + v3（minSdk 28，Android 7 以下不需要）
 - 该证书只属于本项目，与上游作者无关；换签名会导致已安装版本无法覆盖升级。
 
+证书指纹（用于核对 APK 是否由本仓库签名）：
+
+```
+SHA-1:   CF:CE:B9:28:4A:B6:08:D4:21:CF:94:3C:78:5E:4C:CE:2C:2D:62:84
+SHA-256: E4:E0:27:29:24:67:22:D2:2F:C6:5B:7A:E1:2B:E0:BD:03:92:33:D2:4D:54:B3:A1:7A:11:A1:17:05:B0:EC:42
+```
+
+核对命令：
+
+```bash
+apksigner verify --print-certs app/build/outputs/apk/release/app-release.apk
+apksigner verify -v --min-sdk-version 24 --max-sdk-version 27 app-release.apk  # 显示 v2 通过
+apksigner verify -v app-release.apk                                            # 显示 v3 通过
+```
+
+apksigner 会按目标 SDK 只报"最高可用方案"：Android 9+ 走 v3，Android 7.0–7.1 走 v2，所以两条命令看到的方案不同不代表缺签。
+
 ## 声明
 
 本项目与 Hasselblad、Leica、ZEISS 无任何关联。名称中的 X-Pan、Hasselblad 等字样仅用于描述画幅与界面风格，相关商标归其各自权利人所有。
